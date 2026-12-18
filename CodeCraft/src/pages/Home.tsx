@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import courses from "../data/courses";
+import { course, type CourseItem } from "../api";
 import heroImg from "../assets/Home2.png";
 import "./Home.css";
 
@@ -49,26 +49,46 @@ const defaultBadgeStyle = {
 };
 
 function Home() {
+  const [coursesList, setCoursesList] = useState<CourseItem[]>([]);
   const [topCourses, setTopCourses] = useState<PopularCourse[]>([]);
 
   useEffect(() => {
-    const savedViews: Record<string, number> = JSON.parse(
-      localStorage.getItem("course_views") || "{}"
-    );
+    const controller = new AbortController();
 
-    const sortedTopFour = [...courses]
-      .map((course) => ({
-        id: course.id,
-        title: course.title,
-        totalViews: (course.ViewCount || 0) + (savedViews[course.id] || 0),
-      }))
-      .sort((a, b) => b.totalViews - a.totalViews)
-      .slice(0, 4);
+    async function loadCourses() {
+      try {
+        const data = await course.getAll(controller.signal);
+        if (controller.signal.aborted) return;
 
-    setTopCourses(sortedTopFour);
+        setCoursesList(data);
+
+        const savedViews: Record<string, number> = JSON.parse(
+          localStorage.getItem("course_views") || "{}"
+        );
+
+        const sortedTopFour = [...data]
+          .map((item) => ({
+            id: item.id,
+            title: item.title,
+            totalViews:
+              (item.ViewCount ?? item.viewCount ?? 0) +
+              (savedViews[item.id] || 0),
+          }))
+          .sort((a, b) => b.totalViews - a.totalViews)
+          .slice(0, 4);
+
+        setTopCourses(sortedTopFour);
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+    }
+
+    loadCourses();
+
+    return () => controller.abort();
   }, []);
 
-  const reliablePlusCount = Math.max(0, courses.length - 1);
+  const reliablePlusCount = Math.max(0, coursesList.length - 1);
 
   return (
     <section className="home-page">
@@ -96,7 +116,8 @@ function Home() {
             alt="CodeCraft Academy Hero"
             className="home-hero-image"
             loading="eager"
-            decoding="sync"/>
+            decoding="sync"
+          />
         </div>
       </div>
 
@@ -134,17 +155,17 @@ function Home() {
         <h2 className="home-section-title">Popular Courses Preview</h2>
         <div className="home-popular-bar">
           <div className="home-popular-left">
-            {topCourses.map((course) => {
-              const style = courseBadgeStyles[course.title] || defaultBadgeStyle;
+            {topCourses.map((item) => {
+              const style = courseBadgeStyles[item.title] || defaultBadgeStyle;
               return (
                 <span
-                  key={course.id}
+                  key={item.id}
                   className="home-popular-badge"
                   style={style}
                 >
-                  <span>{course.title}</span>
+                  <span>{item.title}</span>
                   <span className="home-popular-views">
-                    • {course.totalViews} views
+                    • {item.totalViews} views
                   </span>
                 </span>
               );
