@@ -1,5 +1,5 @@
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? "https://localhost:7001";
+  import.meta.env.VITE_API_BASE_URL ?? "https://6b250b65b0d81f3ce2a0b5dd.mockapi.io";
 
 export class ApiError extends Error {
   public readonly status: number;

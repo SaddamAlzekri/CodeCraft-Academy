@@ -19,7 +19,7 @@ export interface CourseItem {
 
 export const course = {
   getAll(signal?: AbortSignal) {
-    return apiRequest<CourseItem[]>("/api/Courses", {
+    return apiRequest<CourseItem[]>("/api/courses", {
       method: "GET",
       signal,
       errorMessage: "تعذر تحميل قائمة الكورسات.",
@@ -27,7 +27,7 @@ export const course = {
   },
 
   getById(id: number, signal?: AbortSignal) {
-    return apiRequest<CourseItem>(`/api/Courses/${id}`, {
+    return apiRequest<CourseItem>(`/api/courses/${id}`, {
       method: "GET",
       signal,
       errorMessage: "تعذر تحميل بيانات الكورس.",

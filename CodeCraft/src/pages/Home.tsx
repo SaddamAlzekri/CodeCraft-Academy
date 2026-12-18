@@ -5,48 +5,137 @@ import heroImg from "../assets/Home2.png";
 import "./Home.css";
 
 interface PopularCourse {
-  id: number;
+  id: number | string;
   title: string;
   totalViews: number;
+  theme?: string;
 }
 
-// تنسيقات ألوان مخصصة حسب اسم الكورس
-const courseBadgeStyles: Record<
-  string,
-  { backgroundColor: string; color: string; borderColor: string }
-> = {
-  HTML: {
+type BadgeStyle = {
+  backgroundColor: string;
+  color: string;
+  borderColor: string;
+};
+
+const themeBadgeStyles: Record<string, BadgeStyle> = {
+  orange: {
     backgroundColor: "#fff3e6",
     color: "#ea580c",
     borderColor: "#fdba74",
   },
-  GitHub: {
+  html: {
+    backgroundColor: "#fff3e6",
+    color: "#ea580c",
+    borderColor: "#fdba74",
+  },
+  github: {
     backgroundColor: "#1f2937",
     color: "#f9fafb",
     borderColor: "#111827",
   },
-  CSS: {
+  dark: {
+    backgroundColor: "#1f2937",
+    color: "#f9fafb",
+    borderColor: "#111827",
+  },
+  blue: {
     backgroundColor: "#e0f2fe",
     color: "#0284c7",
     borderColor: "#7dd3fc",
   },
-  JS: {
+  css: {
+    backgroundColor: "#e0f2fe",
+    color: "#0284c7",
+    borderColor: "#7dd3fc",
+  },
+  yellow: {
     backgroundColor: "#fef9c3",
     color: "#854d0e",
     borderColor: "#fde047",
   },
-  React: {
+  js: {
+    backgroundColor: "#fef9c3",
+    color: "#854d0e",
+    borderColor: "#fde047",
+  },
+  cyan: {
     backgroundColor: "#cffafe",
     color: "#0e7490",
     borderColor: "#67e8f9",
   },
+  react: {
+    backgroundColor: "#cffafe",
+    color: "#0e7490",
+    borderColor: "#67e8f9",
+  },
+  indigo: {
+    backgroundColor: "#eef2ff",
+    color: "#4338ca",
+    borderColor: "#a5b4fc",
+  },
+  emerald: {
+    backgroundColor: "#ecfdf5",
+    color: "#047857",
+    borderColor: "#6ee7b7",
+  },
+  slate: {
+    backgroundColor: "#f8fafc",
+    color: "#334155",
+    borderColor: "#cbd5e1",
+  },
 };
 
-const defaultBadgeStyle = {
+const defaultBadgeStyle: BadgeStyle = {
   backgroundColor: "#f1f5f9",
   color: "#1e293b",
   borderColor: "#cbd5e1",
 };
+
+function getCourseBadgeStyle(item: PopularCourse): BadgeStyle {
+  const normalizedTheme = item.theme?.trim().toLowerCase();
+  if (normalizedTheme && themeBadgeStyles[normalizedTheme]) {
+    return themeBadgeStyles[normalizedTheme];
+  }
+
+  const title = item.title.toLowerCase();
+  if (title.includes("html")) return themeBadgeStyles.orange;
+  if (title.includes("css") || title.includes("bootstrap")) {
+    return themeBadgeStyles.blue;
+  }
+  if (title.includes("react")) return themeBadgeStyles.cyan;
+  if (
+    title.includes("js") ||
+    title.includes("javascript") ||
+    title.includes("typescript")
+  ) {
+    return themeBadgeStyles.yellow;
+  }
+  if (title.includes("github") || title.includes("git")) {
+    return themeBadgeStyles.github;
+  }
+  if (title.includes("sql")) return themeBadgeStyles.slate;
+
+  return defaultBadgeStyle;
+}
+
+function readCourseViewsFromStorage(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem("course_views");
+    if (!raw) return {};
+
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const normalized: Record<string, number> = {};
+
+    for (const [key, value] of Object.entries(parsed)) {
+      const num = Number(value);
+      normalized[String(key)] = Number.isFinite(num) ? num : 0;
+    }
+
+    return normalized;
+  } catch {
+    return {};
+  }
+}
 
 function Home() {
   const [coursesList, setCoursesList] = useState<CourseItem[]>([]);
@@ -62,17 +151,14 @@ function Home() {
 
         setCoursesList(data);
 
-        const savedViews: Record<string, number> = JSON.parse(
-          localStorage.getItem("course_views") || "{}"
-        );
+        const savedViews = readCourseViewsFromStorage();
 
         const sortedTopFour = [...data]
           .map((item) => ({
             id: item.id,
             title: item.title,
-            totalViews:
-              (item.ViewCount ?? item.viewCount ?? 0) +
-              (savedViews[item.id] || 0),
+            theme: item.theme,
+            totalViews: savedViews[String(item.id)] ?? 0,
           }))
           .sort((a, b) => b.totalViews - a.totalViews)
           .slice(0, 4);
@@ -156,7 +242,7 @@ function Home() {
         <div className="home-popular-bar">
           <div className="home-popular-left">
             {topCourses.map((item) => {
-              const style = courseBadgeStyles[item.title] || defaultBadgeStyle;
+              const style = getCourseBadgeStyle(item);
               return (
                 <span
                   key={item.id}
