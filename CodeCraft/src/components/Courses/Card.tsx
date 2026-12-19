@@ -1,5 +1,24 @@
-
 import { Link } from "react-router";
+
+const COURSE_VIEWS_KEY = "course_views";
+
+function incrementCourseViews(courseId: string | number) {
+  const key = String(courseId);
+
+  try {
+    const raw = localStorage.getItem(COURSE_VIEWS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const viewsMap: Record<string, number> =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+
+    viewsMap[key] = (Number(viewsMap[key]) || 0) + 1;
+    localStorage.setItem(COURSE_VIEWS_KEY, JSON.stringify(viewsMap));
+  } catch {
+    // تجاهل أخطاء التخزين أو JSON التالف
+  }
+}
 
 function Card({
   id,
@@ -124,6 +143,7 @@ function Card({
           <Link
             to={`/courses/${id}`}
             className="description-toggle"
+            onClick={() => incrementCourseViews(id)}
           >
             <span>View Course</span>
             <span className="view-arrow">→</span>

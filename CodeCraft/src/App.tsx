@@ -6,10 +6,11 @@ import { Routes, Route } from "react-router";
 import Home from "./pages/Home";
 import About from "./pages/About";
 import Courses from "./pages/Courses";
-import Register from "./pages/Register";
+import Register from "./pages/SignUp";
 import NotFound from "./pages/NotFound";
 import CourseDetails from "./pages/CourseDetails";
 import Users from "./pages/Users";
+import Login from "./pages/Login";
 
 function App() {
   return (
@@ -24,7 +25,8 @@ function App() {
         </Route>
 
         <Route element={<SimpleLayout />}>
-          <Route path="/register" element={<Register />} />
+          <Route path="/signup" element={<Register />} />
+          <Route path="/login" element={<Login />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

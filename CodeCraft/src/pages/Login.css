@@ -1,0 +1,224 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+
+.login-page-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: calc(100vh - 70px);
+  background-color: #ffffff;
+  font-family: 'Cairo', sans-serif;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 410px;
+  background: #ffffff;
+  border-radius: 24px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02);
+  border: 1px solid #f0f2f5;
+  padding: 32px 24px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+/* شارة الأكاديمية */
+.login-badge-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.login-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #6366f1;
+  color: #ffffff;
+  padding: 6px 14px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
+}
+
+.login-brand-badge .badge-icon {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.login-brand-badge .badge-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-brand-badge .badge-text strong {
+  font-weight: 800;
+}
+
+/* العناوين */
+.login-heading-section {
+  margin-bottom: 24px;
+}
+
+.login-heading-section h1 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 4px 0;
+}
+
+.login-sub {
+  font-size: 13px;
+  color: #94a3b8;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.5px;
+}
+
+/* التنبيهات */
+.login-alert-danger {
+  background-color: #fef2f2;
+  border: 1px solid #fee2e2;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  text-align: right;
+  direction: rtl;
+}
+
+/* النموذج */
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: right;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  direction: rtl;
+}
+
+.form-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  margin-right: 2px;
+}
+
+.input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-wrapper .input-icon {
+  position: absolute;
+  right: 14px;
+  font-size: 16px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.input-wrapper input {
+  width: 100%;
+  padding: 12px 42px 12px 42px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  font-size: 14px;
+  color: #0f172a;
+  outline: none;
+  transition: all 0.2s ease;
+  box-sizing: border-box;
+}
+
+.input-wrapper input:focus {
+  border-color: #6366f1;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+
+.password-toggle-btn {
+  position: absolute;
+  left: 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  font-size: 15px;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* نسيت كلمة المرور */
+.forgot-password-link {
+  text-align: left;
+  margin-top: -6px;
+  direction: rtl;
+}
+
+.forgot-password-link a {
+  font-size: 12px;
+  color: #6366f1;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.forgot-password-link a:hover {
+  text-decoration: underline;
+}
+
+/* زر تسجيل الدخول */
+.login-btn-submit {
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 13px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s, opacity 0.2s;
+  margin-top: 8px;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.2);
+}
+
+.login-btn-submit:hover {
+  opacity: 0.96;
+}
+
+.login-btn-submit:active {
+  transform: scale(0.98);
+}
+
+.login-btn-submit:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+/* التذييل */
+.login-card-footer {
+  margin-top: 22px;
+  font-size: 13px;
+  color: #64748b;
+  direction: rtl;
+}
+
+.signup-link-btn {
+  color: #6366f1;
+  font-weight: 700;
+  text-decoration: none;
+  margin-right: 4px;
+}
+
+.signup-link-btn:hover {
+  text-decoration: underline;
+}
