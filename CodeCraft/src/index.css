@@ -69,7 +69,26 @@ main {
 .logo-text strong {
   color: #a855f7;
 }
+.profile-trigger,
+.header-user-name,
+.header-user-role {
+  color: #ffffff;
+}
 
+.header-user-name {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.header-user-role {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+}
 /* =====================================
    DESKTOP NAVIGATION
 ===================================== */

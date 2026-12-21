@@ -1,6 +1,42 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 const COURSE_VIEWS_KEY = "course_views";
+const USER_STORAGE_KEY = "codecraft_user";
+const AUTH_CHANGE_EVENT = "codecraft_auth_change";
+
+interface CardProps {
+  id: string | number;
+  title: string;
+  lessons?: number;
+  price?: number;
+  challenges?: string;
+  isSpecial?: boolean;
+  description?: string;
+  level?: string;
+  category?: string;
+  theme?: string;
+  userRole?: string;
+  onEdit?: (id: string | number) => void;
+}
+
+function readRoleFromStorage(): string {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw);
+    const source =
+      parsed?.user && typeof parsed.user === "object"
+        ? parsed.user
+        : parsed?.data && typeof parsed.data === "object"
+        ? parsed.data
+        : parsed;
+
+    return String(source?.role ?? source?.Role ?? "").toLowerCase().trim();
+  } catch {
+    return "";
+  }
+}
 
 function incrementCourseViews(courseId: string | number) {
   const key = String(courseId);
@@ -31,13 +67,74 @@ function Card({
   level = "Beginner",
   category = "Programming",
   theme = "ocean",
-}) {
+  userRole,
+  onEdit,
+}: CardProps) {
+  const [role, setRole] = useState<string>(() =>
+    (userRole ?? readRoleFromStorage()).toLowerCase().trim()
+  );
+
+  useEffect(() => {
+    if (userRole !== undefined) {
+      setRole(String(userRole).toLowerCase().trim());
+      return;
+    }
+
+    const syncRole = () => setRole(readRoleFromStorage());
+    syncRole();
+
+    window.addEventListener(AUTH_CHANGE_EVENT, syncRole);
+    window.addEventListener("storage", syncRole);
+    return () => {
+      window.removeEventListener(AUTH_CHANGE_EVENT, syncRole);
+      window.removeEventListener("storage", syncRole);
+    };
+  }, [userRole]);
+
+  const canEdit = role === "admin";
+
   return (
     <article
       className="course-card"
       id={`card-${id}`}
       data-theme={theme}
     >
+      <style>{`
+        .course-edit-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 38px;
+          height: 38px;
+          border-radius: 999px;
+          border: 1.5px solid rgba(255, 255, 255, 0.72);
+          background: linear-gradient(135deg, #6366f1 0%, #7c3aed 100%);
+          color: #ffffff;
+          cursor: pointer;
+          box-shadow: 0 6px 18px rgba(79, 70, 229, 0.42);
+          transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+          flex-shrink: 0;
+        }
+        .course-edit-btn:hover {
+          transform: translateY(-1px) scale(1.05);
+          box-shadow: 0 10px 22px rgba(99, 102, 241, 0.55);
+          filter: brightness(1.06);
+        }
+        .course-edit-btn:active {
+          transform: scale(0.95);
+        }
+        .course-edit-btn svg {
+          width: 17px;
+          height: 17px;
+          stroke: currentColor;
+          fill: none;
+          stroke-width: 2.1;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+        }
+      `}</style>
+
       {/* Hero Section */}
       <div className="course-card-hero">
         <div className="course-card-glow" />
@@ -52,6 +149,24 @@ function Card({
             <span className="special">
               <span>★</span> Special
             </span>
+          )}
+
+          {canEdit && (
+            <button
+              type="button"
+              className="course-edit-btn"
+              aria-label={`تعديل الكورس ${title}`}
+              title="تعديل / Edit"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit?.(id);
+              }}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
           )}
         </div>
 

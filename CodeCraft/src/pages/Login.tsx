@@ -1,7 +1,83 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { users } from "../api/users"; // تأكد من مطابقة مسار ملف users.tsx لديك
 import "./Login.css";
+
+const AUTH_CHANGE_EVENT = "codecraft_auth_change";
+const USER_STORAGE_KEY = "codecraft_user";
+const DEFAULT_AVATAR = "/default-avatar.png";
+
+const API_BASE_URL =
+  (import.meta as any).env?.VITE_API_BASE_URL || "https://localhost:7015";
+
+type UserRole = "user" | "admin";
+
+type LoginUserPayload = {
+  id?: number | string;
+  Id?: number | string;
+  fullName?: string;
+  FullName?: string;
+  full_name?: string;
+  name?: string;
+  email?: string;
+  Email?: string;
+  role?: string;
+  Role?: string;
+  avatarUrl?: string;
+  AvatarUrl?: string;
+  avatar_url?: string;
+  avatar?: string;
+  [key: string]: unknown;
+};
+
+interface HeaderSessionUser {
+  id?: string | number;
+  full_name: string;
+  email: string;
+  avatar_url: string;
+  role: UserRole;
+}
+
+function normalizeToHeaderSession(raw: any): HeaderSessionUser | null {
+  if (!raw || typeof raw !== "object") return null;
+
+  const source: LoginUserPayload =
+    raw.user && typeof raw.user === "object"
+      ? raw.user
+      : raw.data && typeof raw.data === "object"
+      ? raw.data
+      : raw;
+
+  const id = source.id ?? source.Id;
+  const email = String(source.email ?? source.Email ?? "").trim();
+  const fullName = String(
+    source.full_name ?? source.fullName ?? source.FullName ?? source.name ?? ""
+  ).trim();
+
+  if (!email && !fullName && (id === undefined || id === null)) {
+    return null;
+  }
+
+  const rawAvatar = String(
+    source.avatar_url ??
+      source.avatarUrl ??
+      source.AvatarUrl ??
+      source.avatar ??
+      ""
+  ).trim();
+
+  const roleValue: UserRole =
+    String(source.role ?? source.Role ?? "user").toLowerCase() === "admin"
+      ? "admin"
+      : "user";
+
+  return {
+    id: id ?? undefined,
+    full_name: fullName,
+    email,
+    avatar_url: rawAvatar || DEFAULT_AVATAR,
+    role: roleValue,
+  };
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -17,7 +93,8 @@ export default function Login() {
     e.preventDefault();
     setError(null);
 
-    if (!email.trim() || !password.trim()) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password.trim()) {
       setError("يرجى إدخال البريد الإلكتروني وكلمة المرور.");
       return;
     }
@@ -25,26 +102,61 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const authenticatedUser = await users.login({
-        email: email.trim().toLowerCase(),
-        password,
+      const response = await fetch(`${API_BASE_URL}/api/Users/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/plain",
+        },
+        body: JSON.stringify({
+          email: normalizedEmail,
+          password,
+        }),
       });
 
-      if (!authenticatedUser) {
-        setError("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+      const rawText = await response.text();
+      let parsedBody: any = null;
+      if (rawText) {
+        try {
+          parsedBody = JSON.parse(rawText);
+        } catch {
+          parsedBody = { message: rawText };
+        }
+      }
+
+      if (!response.ok) {
+        const serverMessage =
+          parsedBody?.message ||
+          parsedBody?.title ||
+          "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
+        setError(serverMessage);
         return;
       }
 
-      // حفظ بيانات الجلسة في localStorage
-      localStorage.setItem("codecraft_user", JSON.stringify(authenticatedUser));
-      
-      // إطلاق حدث storage لتحديث الهيدر فوراً في نفس الصفحة
+      const sessionUser = normalizeToHeaderSession(parsedBody);
+      if (!sessionUser) {
+        setError("تعذر قراءة بيانات المستخدم من الخادم.");
+        return;
+      }
+
+      // استبدال بيانات المستخدم القديمة بالكامل ببيانات المستخدم الجديد
+      localStorage.removeItem(USER_STORAGE_KEY);
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(sessionUser));
+
+      // تحديث الهيدر فوراً داخل نفس التبويب
+      window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
       window.dispatchEvent(new Event("storage"));
 
-      // التوجيه إلى الصفحة الرئيسية
-      navigate("/");
+      // لا يتم التحويل إلا بعد نجاح التحقق وحفظ المستخدم الجديد
+      navigate("/", { replace: true });
     } catch (err: any) {
-      setError(err.message || "تعذر تسجيل الدخول، يرجى المحاولة لاحقاً.");
+      if (err?.name === "TypeError") {
+        setError(
+          "تعذر الاتصال بالخادم. تأكد من تشغيل السيرفر على المنفذ الصحيح، وشهادة HTTPS، وإعدادات CORS."
+        );
+      } else {
+        setError(err?.message || "تعذر تسجيل الدخول، يرجى المحاولة لاحقاً.");
+      }
     } finally {
       setLoading(false);
     }
