@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useLocation } from "react-router";
 import Navbar from "./Navbar";
 
 type UserRole = "user" | "admin";
 
 interface SessionUser {
-  id?: string | number;
+  id?: string | number | null;
   full_name?: string;
   email?: string;
   avatar_url?: string;
@@ -16,35 +16,44 @@ const USER_STORAGE_KEY = "codecraft_user";
 const AUTH_CHANGE_EVENT = "codecraft_auth_change";
 const DEFAULT_AVATAR_URL = "/default-avatar.png";
 const DEFAULT_USER_NAME = "Default User";
+const DEFAULT_USER_ROLE: UserRole = "user";
 
-function readStoredUser(): SessionUser | null {
+const DEFAULT_SESSION_USER: SessionUser = {
+  id: null,
+  full_name: DEFAULT_USER_NAME,
+  avatar_url: DEFAULT_AVATAR_URL,
+  role: DEFAULT_USER_ROLE,
+};
+
+function readStoredUser(): SessionUser {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return DEFAULT_SESSION_USER;
     const parsed = JSON.parse(raw) as SessionUser;
-    if (!parsed || (!parsed.full_name && !parsed.email)) return null;
-    return parsed;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_SESSION_USER;
+    return {
+      ...DEFAULT_SESSION_USER,
+      ...parsed,
+    };
   } catch {
-    return null;
+    return DEFAULT_SESSION_USER;
   }
 }
 
 function Header() {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [sessionUser, setSessionUser] = useState<SessionUser | null>(() =>
+  const [sessionUser, setSessionUser] = useState<SessionUser>(() =>
     readStoredUser()
   );
   const [avatarError, setAvatarError] = useState(false);
 
-  // بيانات المستخدم من localStorage مع قيم افتراضية للعرض
   const user = {
-    name: sessionUser?.full_name?.trim() || DEFAULT_USER_NAME,
-    avatar: sessionUser?.avatar_url?.trim() || DEFAULT_AVATAR_URL,
-    role: (sessionUser?.role === "admin" ? "admin" : "user") as UserRole,
+    name: sessionUser.full_name?.trim() || DEFAULT_USER_NAME,
+    avatar: sessionUser.avatar_url?.trim() || DEFAULT_AVATAR_URL,
+    role: (sessionUser.role === "admin" ? "admin" : "user") as UserRole,
   };
 
   useEffect(() => {
@@ -72,12 +81,10 @@ function Header() {
 
   const handleLogout = () => {
     localStorage.removeItem(USER_STORAGE_KEY);
-    setSessionUser(null);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(DEFAULT_SESSION_USER));
+    setSessionUser(DEFAULT_SESSION_USER);
     setAvatarError(false);
-    closeMenu();
     window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
-    window.dispatchEvent(new Event("storage"));
-    navigate("/login");
   };
 
   const renderAvatar = (variant: "desktop" | "mobile") => {
@@ -96,10 +103,8 @@ function Header() {
 
   return (
     <header className="site-header">
-
       {/* Top Header */}
       <div className="header-main">
-
         <Link to="/" className="site-logo" onClick={closeMenu}>
           <span className="logo-icon">&lt;/&gt;</span>
           <span className="logo-text">
@@ -160,16 +165,13 @@ function Header() {
           <span />
           <span />
         </button>
-
       </div>
 
       {/* Mobile Navigation Panel */}
       <div className={`mobile-menu ${menuOpen ? "show" : ""}`}>
-
         <Navbar onNavigate={closeMenu} />
 
         <div className="mobile-profile">
-
           <div className="mobile-user-info">
             {renderAvatar("mobile")}
 
@@ -184,6 +186,10 @@ function Header() {
               My Profile
             </Link>
 
+            <Link to="/my-courses" onClick={closeMenu}>
+              My Courses
+            </Link>
+
             <Link to="/settings" onClick={closeMenu}>
               Settings
             </Link>
@@ -192,7 +198,6 @@ function Header() {
               Logout
             </button>
           </div>
-
         </div>
 
         <div className="mobile-auth">
@@ -204,9 +209,7 @@ function Header() {
             Sign Up
           </Link>
         </div>
-
       </div>
-
     </header>
   );
 }

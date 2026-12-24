@@ -5,17 +5,15 @@ import "./course-details.css";
 import "./courses.css";
 
 const STRIPE_PUBLISHABLE_KEY =
+  (import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_STRIPE_PUBLISHABLE_KEY ||
   "pk_test_51UmI21GrrSPwA4dWealTtj9FfQDf8gIZ7rj6TNZeQzv1JTgp8IaU8Ps8KQdkaYxmP3BtTYyrWqQXcVipGOS6yVRk00E2rM4lLZ";
-
-const API_BASE_URL =
-  ((import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL ||
-    "https://localhost:7015")
-    .replace(/\/+$/, "");
 
 const USER_STORAGE_KEY = "codecraft_user";
 const AUTH_CHANGE_EVENT = "codecraft_auth_change";
 const PURCHASES_STORAGE_KEY = "codecraft_purchases_log";
 const UNLOCKED_STORAGE_KEY = "codecraft_unlocked_courses";
+const PENDING_CHECKOUT_KEY = "codecraft_pending_checkout";
 
 const THEME_MAP: Record<
   string,
@@ -94,10 +92,10 @@ const THEME_MAP: Record<
   },
 };
 
-type PurchaseStatus = "Pending" | "Success" | "Failed";
+type PurchaseStatus = "Success" | "Failed" | "Pending";
 
 interface PurchaseRecord {
-  id?: number | string;
+  id?: number;
   courseId: number | string;
   userId: string;
   status: PurchaseStatus;
@@ -105,11 +103,39 @@ interface PurchaseRecord {
   stripeSessionRef?: string;
 }
 
+interface UserPurchaseApiItem {
+  id?: number;
+  userId?: number | string;
+  courseId?: number | string;
+  paymentStatus?: string;
+  status?: string;
+  purchasedAt?: string;
+}
+
 interface NormalizedCourseDetails extends CourseItem {
   isSpecial: boolean;
   downloadUrl?: string;
   download_url?: string;
   repoUrl?: string;
+}
+
+function resolveApiBaseUrl(): string {
+  const envBase = (
+    import.meta as { env?: Record<string, string | undefined> }
+  ).env?.VITE_API_BASE_URL?.trim();
+
+  if (envBase) {
+    return envBase.replace(/\/+$/, "");
+  }
+
+  if (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+  ) {
+    return "https://localhost:7015";
+  }
+
+  return "";
 }
 
 function normalizeCourse(item: CourseItem): NormalizedCourseDetails {
@@ -151,25 +177,95 @@ function readUserIdFromStorage(): string | null {
   }
 }
 
-function readUnlockedCourseIds(): string[] {
+function getUserUnlockedStorageKey(activeUserId: string): string {
+  return `${UNLOCKED_STORAGE_KEY}:${activeUserId.trim()}`;
+}
+
+function readUnlockedCourseIds(activeUserId?: string | null): string[] {
+  if (!activeUserId) return [];
   try {
-    const raw = localStorage.getItem(UNLOCKED_STORAGE_KEY);
+    const raw = localStorage.getItem(getUserUnlockedStorageKey(activeUserId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.map((item) => String(item).trim()).filter(Boolean))
+    );
   } catch {
     return [];
   }
 }
 
-function saveUnlockedCourseId(courseId: string | number) {
-  const current = readUnlockedCourseIds();
-  const idStr = String(courseId);
-  if (!current.includes(idStr)) {
-    localStorage.setItem(
-      UNLOCKED_STORAGE_KEY,
-      JSON.stringify([...current, idStr])
+function setUnlockedCourseIdsForUser(
+  activeUserId: string,
+  courseIds: Array<string | number>
+) {
+  const normalizedUserId = activeUserId.trim();
+  if (!normalizedUserId) return;
+
+  const uniqueIds = Array.from(
+    new Set(courseIds.map((item) => String(item).trim()).filter(Boolean))
+  );
+
+  localStorage.setItem(
+    getUserUnlockedStorageKey(normalizedUserId),
+    JSON.stringify(uniqueIds)
+  );
+}
+
+function addUnlockedCourseIdForUser(
+  courseId: string | number,
+  activeUserId: string
+) {
+  const current = readUnlockedCourseIds(activeUserId);
+  setUnlockedCourseIdsForUser(activeUserId, [...current, String(courseId)]);
+}
+
+function isCompletedPaymentStatus(status?: string): boolean {
+  const normalized = (status ?? "").trim().toLowerCase();
+  return (
+    normalized === "succeeded" ||
+    normalized === "completed" ||
+    normalized === "success" ||
+    normalized === "paid"
+  );
+}
+
+async function fetchUserPurchasedCourseIds(
+  activeUserId: string,
+  signal?: AbortSignal
+): Promise<{ ids: string[]; totalCount: number } | null> {
+  const apiBase = resolveApiBaseUrl();
+  if (!apiBase) return null;
+
+  try {
+    const res = await fetch(
+      `${apiBase}/api/Purchases/get-user-purchases/${encodeURIComponent(
+        activeUserId
+      )}`,
+      { signal }
     );
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data)) return null;
+
+    const completedItems = (data as UserPurchaseApiItem[]).filter((item) =>
+      isCompletedPaymentStatus(item.paymentStatus ?? item.status)
+    );
+
+    const ids = Array.from(
+      new Set(
+        completedItems
+          .map((item) => String(item.courseId ?? "").trim())
+          .filter(Boolean)
+      )
+    );
+
+    setUnlockedCourseIdsForUser(activeUserId, ids);
+    return { ids, totalCount: ids.length };
+  } catch {
+    return null;
   }
 }
 
@@ -181,148 +277,37 @@ function appendLocalPurchaseLog(record: PurchaseRecord) {
     const list: PurchaseRecord[] = Array.isArray(existing) ? existing : [];
     const nextId =
       list.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
-    list.push({ ...record, id: record.id ?? nextId });
+    list.push({ ...record, id: nextId });
     localStorage.setItem(PURCHASES_STORAGE_KEY, JSON.stringify(list));
   } catch {
     // تجاهل أخطاء التخزين المحلي
   }
 }
 
-function extractPurchaseId(payload: unknown): number | string | undefined {
-  if (!payload || typeof payload !== "object") return undefined;
-  const obj = payload as Record<string, unknown>;
-  const nested =
-    obj.data && typeof obj.data === "object"
-      ? (obj.data as Record<string, unknown>)
-      : obj;
-  const id = nested.id ?? nested.Id ?? nested.purchaseId ?? nested.PurchaseId;
-  if (typeof id === "number" || typeof id === "string") return id;
-  return undefined;
-}
-
-function extractPurchasedFlag(
-  payload: unknown,
-  courseId: string | number
-): boolean {
-  if (!payload) return false;
-  if (typeof payload === "boolean") return payload;
-
-  if (Array.isArray(payload)) {
-    return payload.some((entry) => {
-      if (!entry || typeof entry !== "object") return false;
-      const item = entry as Record<string, unknown>;
-      const itemCourseId = String(item.courseId ?? item.CourseId ?? "");
-      const status = String(item.status ?? item.Status ?? "").toLowerCase();
-      return (
-        itemCourseId === String(courseId) &&
-        (status === "success" || status === "paid" || status === "completed")
-      );
-    });
-  }
-
-  if (typeof payload === "object") {
-    const obj = payload as Record<string, unknown>;
-    if (typeof obj.alreadyPurchased === "boolean") return obj.alreadyPurchased;
-    if (typeof obj.hasPurchased === "boolean") return obj.hasPurchased;
-    if (typeof obj.purchased === "boolean") return obj.purchased;
-    if (typeof obj.exists === "boolean") return obj.exists;
-    if (obj.data !== undefined) {
-      return extractPurchasedFlag(obj.data, courseId);
-    }
-  }
-
-  return false;
-}
-
-async function checkUserAlreadyPurchased(
-  userId: string,
-  courseId: string | number,
-  signal?: AbortSignal
-): Promise<boolean> {
-  const queryUrl = `${API_BASE_URL}/api/Purchases/check-purchase?userId=${encodeURIComponent(
-    userId
-  )}&courseId=${encodeURIComponent(String(courseId))}`;
-
-  try {
-    const res = await fetch(queryUrl, { signal });
-    if (res.ok) {
-      const data = await res.json();
-      if (extractPurchasedFlag(data, courseId)) return true;
-    }
-  } catch {
-    // ننتقل للفحص البديل عبر مشتريات المستخدم
-  }
-
-  try {
-    const userPurchasesRes = await fetch(
-      `${API_BASE_URL}/api/Purchases/get-user-purchases/${encodeURIComponent(
-        userId
-      )}`,
-      { signal }
-    );
-    if (userPurchasesRes.ok) {
-      const userPurchases = await userPurchasesRes.json();
-      if (extractPurchasedFlag(userPurchases, courseId)) return true;
-    }
-  } catch {
-    // تجاهل خطأ الشبكة عند عدم توفر الاتصال
-  }
-
-  return false;
-}
-
-async function createPurchaseRecordApi(
-  record: PurchaseRecord
-): Promise<number | string | undefined> {
+async function recordPurchaseInDatabase(record: PurchaseRecord): Promise<void> {
   appendLocalPurchaseLog(record);
 
+  const apiBase = resolveApiBaseUrl();
+  if (!apiBase) return;
+
   try {
-    const res = await fetch(`${API_BASE_URL}/api/Purchases/create-purchase`, {
+    await fetch(`${apiBase}/api/Purchases/create-purchase`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        CourseId: Number(record.courseId) || record.courseId,
-        UserId: record.userId,
-        Status: record.status,
-        PurchaseDate: record.purchaseDate,
+        courseId: Number(record.courseId) || record.courseId,
+        userId: Number(record.userId) || record.userId,
+        paymentStatus:
+          record.status === "Success"
+            ? "succeeded"
+            : record.status.toLowerCase(),
+        status: record.status,
+        purchaseDate: record.purchaseDate,
+        stripeSessionRef: record.stripeSessionRef ?? null,
       }),
     });
-
-    if (!res.ok) return undefined;
-    const data = await res.json();
-    return extractPurchaseId(data);
   } catch {
-    return undefined;
-  }
-}
-
-async function updatePurchaseStatusApi(
-  purchaseId: number | string | undefined,
-  status: PurchaseStatus,
-  fallbackRecord: PurchaseRecord
-): Promise<void> {
-  appendLocalPurchaseLog({ ...fallbackRecord, id: purchaseId, status });
-
-  if (purchaseId === undefined || purchaseId === null || purchaseId === "") {
-    return;
-  }
-
-  try {
-    await fetch(
-      `${API_BASE_URL}/api/Purchases/update-purchase-status/${encodeURIComponent(
-        String(purchaseId)
-      )}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Status: status,
-          status,
-        }),
-      }
-    );
-  } catch {
-    // يبقى السجل المحلي محفوظاً
+    // يبقى السجل المحلي محفوظاً إذا تعذر الاتصال بالخادم
   }
 }
 
@@ -338,10 +323,10 @@ function CourseDetails() {
   const [userId, setUserId] = useState<string | null>(() =>
     readUserIdFromStorage()
   );
+  const [userCourseCount, setUserCourseCount] = useState<number>(0);
   const [authNotice, setAuthNotice] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
   const [purchaseSuccessMessage, setPurchaseSuccessMessage] = useState("");
-  const [isCheckingPurchase, setIsCheckingPurchase] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [isPurchased, setIsPurchased] = useState(false);
 
@@ -379,7 +364,7 @@ function CourseDetails() {
 
       try {
         const [courseData, listData] = await Promise.all([
-          coursesApi.getById(id as string, controller.signal),
+          coursesApi.getById(Number(id), controller.signal),
           coursesApi.getAll(controller.signal),
         ]);
 
@@ -390,31 +375,94 @@ function CourseDetails() {
         setAllCourses(listData.map(normalizeCourse));
 
         const activeUser = readUserIdFromStorage();
-        const isFreeCourse = Number(normalized.price) === 0;
-        let alreadyPurchased =
-          isFreeCourse || readUnlockedCourseIds().includes(String(normalized.id));
+        setUserId(activeUser);
 
-        if (!alreadyPurchased && activeUser) {
-          setIsCheckingPurchase(true);
-          alreadyPurchased = await checkUserAlreadyPurchased(
+        const courseIdStr = String(normalized.id).trim();
+        const coursePrice = Number(normalized.price);
+        const isFreeCourse = !Number.isNaN(coursePrice) && coursePrice === 0;
+
+        let unlockedIds = activeUser ? readUnlockedCourseIds(activeUser) : [];
+        setUserCourseCount(unlockedIds.length);
+
+        if (activeUser) {
+          const apiResult = await fetchUserPurchasedCourseIds(
             activeUser,
-            normalized.id,
             controller.signal
           );
           if (controller.signal.aborted) return;
-          if (alreadyPurchased) {
-            saveUnlockedCourseId(normalized.id);
+          if (apiResult) {
+            unlockedIds = apiResult.ids;
+            setUserCourseCount(apiResult.totalCount);
           }
         }
 
-        setIsPurchased(alreadyPurchased);
+        const params = new URLSearchParams(window.location.search);
+        const paymentParam = params.get("payment");
+        const sessionIdParam = params.get("session_id");
+
+        if (paymentParam === "success" && sessionIdParam && activeUser) {
+          let pendingCourseId = courseIdStr;
+          let pendingUserId = activeUser;
+          let pendingSessionId = sessionIdParam;
+
+          try {
+            const rawPending = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+            if (rawPending) {
+              const pending = JSON.parse(rawPending) as {
+                courseId?: string;
+                userId?: string;
+                sessionId?: string;
+              };
+              if (pending.courseId) {
+                pendingCourseId = String(pending.courseId).trim();
+              }
+              if (pending.userId) {
+                pendingUserId = String(pending.userId).trim();
+              }
+              if (pending.sessionId) {
+                pendingSessionId = pending.sessionId;
+              }
+            }
+          } catch {
+            // تجاهل أخطاء القراءة
+          }
+
+          const matchesCourse = pendingCourseId === courseIdStr;
+          const matchesUser = pendingUserId === activeUser;
+
+          if (matchesCourse && matchesUser) {
+            addUnlockedCourseIdForUser(courseIdStr, activeUser);
+            unlockedIds = readUnlockedCourseIds(activeUser);
+            setUserCourseCount(unlockedIds.length);
+
+            await recordPurchaseInDatabase({
+              courseId: normalized.id,
+              userId: activeUser,
+              status: "Success",
+              purchaseDate: new Date().toISOString(),
+              stripeSessionRef: pendingSessionId,
+            });
+
+            sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+            setPurchaseSuccessMessage(
+              "تم إتمام الدفع بنجاح وتفعيل هذا الكورس فقط."
+            );
+          }
+
+          window.history.replaceState({}, "", `/courses/${courseIdStr}`);
+        } else if (paymentParam === "cancel") {
+          setCheckoutError("تم إلغاء عملية الدفع قبل الإتمام.");
+          window.history.replaceState({}, "", `/courses/${courseIdStr}`);
+        }
+
+        const matchedCurrentCourse = unlockedIds.includes(courseIdStr);
+        setIsPurchased(isFreeCourse || matchedCurrentCourse);
       } catch {
         if (controller.signal.aborted) return;
         setCurrentCourse(null);
         setNotFound(true);
       } finally {
         if (!controller.signal.aborted) {
-          setIsCheckingPurchase(false);
           setLoading(false);
         }
       }
@@ -477,7 +525,8 @@ function CourseDetails() {
     "--theme-text": activeTheme.text,
   } as CSSProperties;
 
-  const isFree = Number(price) === 0;
+  const numericPrice = Number(price);
+  const isFree = !Number.isNaN(numericPrice) && numericPrice === 0;
   const canDownload = isFree || isPurchased;
 
   const handleBuyNow = async () => {
@@ -493,122 +542,110 @@ function CourseDetails() {
       return;
     }
 
+    const numericCourseId = Number(currentCourse.id);
+    if (Number.isNaN(numericCourseId) || numericCourseId <= 0) {
+      setCheckoutError("معرّف الكورس غير صالح.");
+      return;
+    }
+
+    if (isFree) {
+      const purchaseDate = new Date().toISOString();
+      addUnlockedCourseIdForUser(currentCourse.id, activeUserId);
+      setUserCourseCount(readUnlockedCourseIds(activeUserId).length);
+      setIsPurchased(true);
+      await recordPurchaseInDatabase({
+        courseId: currentCourse.id,
+        userId: activeUserId,
+        status: "Success",
+        purchaseDate,
+      });
+      setPurchaseSuccessMessage(
+        "تم تفعيل الكورس المجاني بنجاح، يمكنك الآن تحميل الملفات."
+      );
+      return;
+    }
+
+    if (Number.isNaN(numericPrice) || numericPrice <= 0) {
+      setCheckoutError("سعر الكورس غير صالح.");
+      return;
+    }
+
+    const apiBase = resolveApiBaseUrl();
+    if (!apiBase) {
+      setCheckoutError("لم يتم ضبط رابط الخادم (VITE_API_BASE_URL).");
+      return;
+    }
+
     setIsProcessingPayment(true);
     const purchaseDate = new Date().toISOString();
 
     try {
-      // 1) التحقق من جدول المشتريات عبر الـ API لمنع تكرار الشراء
-      const alreadyBought = await checkUserAlreadyPurchased(
-        activeUserId,
-        currentCourse.id
-      );
+      const res = await fetch(`${apiBase}/api/Purchases/checkout-sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId: numericCourseId,
+          userId: activeUserId,
+          price: numericPrice,
+        }),
+      });
 
-      if (alreadyBought) {
-        saveUnlockedCourseId(currentCourse.id);
-        setIsPurchased(true);
-        setPurchaseSuccessMessage(
-          "لقد قمت بشراء هذا الكورس مسبقاً، تم تفعيل زر التحميل."
+      const rawText = await res.text();
+      let data: { url?: string; sessionId?: string; message?: string } | null =
+        null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data?.url) {
+        await recordPurchaseInDatabase({
+          courseId: currentCourse.id,
+          userId: activeUserId,
+          status: "Failed",
+          purchaseDate,
+          stripeSessionRef: data?.sessionId,
+        });
+
+        setCheckoutError(
+          data?.message ||
+            `تعذر إنشاء جلسة الدفع من الخادم (HTTP ${res.status}).`
         );
+        setIsProcessingPayment(false);
         return;
       }
 
-      // 2) إنشاء سجل مبدئي في جدول Purchases
-      const initialRecord: PurchaseRecord = {
+      sessionStorage.setItem(
+        PENDING_CHECKOUT_KEY,
+        JSON.stringify({
+          courseId: String(currentCourse.id),
+          userId: activeUserId,
+          sessionId: data.sessionId ?? "",
+          publishableKey: STRIPE_PUBLISHABLE_KEY,
+          createdAt: purchaseDate,
+        })
+      );
+
+      await recordPurchaseInDatabase({
         courseId: currentCourse.id,
         userId: activeUserId,
         status: "Pending",
         purchaseDate,
-      };
-      const createdPurchaseId = await createPurchaseRecordApi(initialRecord);
+        stripeSessionRef: data.sessionId,
+      });
 
-      if (isFree) {
-        saveUnlockedCourseId(currentCourse.id);
-        setIsPurchased(true);
-        await updatePurchaseStatusApi(createdPurchaseId, "Success", {
-          ...initialRecord,
-          status: "Success",
-        });
-        setPurchaseSuccessMessage(
-          "تم تفعيل الكورس المجاني بنجاح، يمكنك الآن تحميل الملفات."
-        );
-        return;
-      }
-
-      // 3) التحقق والدفع عبر Stripe Sandbox (بتنسيق جلسة/نية دفع من الباك إند)
-      const digitsOnly = cardNumber.replace(/\D/g, "");
-      const isValidSandboxCard =
-        digitsOnly.length >= 15 &&
-        cardExpiry.trim().length >= 4 &&
-        cardCvc.trim().length >= 3;
-
-      let paymentSucceeded = isValidSandboxCard;
-      let stripeSessionRef = `cs_test_${Date.now()}`;
-
-      try {
-        const intentRes = await fetch(
-          `${API_BASE_URL}/api/payments/create-checkout-session`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              courseId: currentCourse.id,
-              userId: activeUserId,
-              amount: Number(price),
-              currency: "egp",
-              publishableKey: STRIPE_PUBLISHABLE_KEY,
-            }),
-          }
-        );
-
-        if (intentRes.ok) {
-          const intentData = (await intentRes.json()) as {
-            sessionId?: string;
-            checkoutUrl?: string;
-            paid?: boolean;
-            verified?: boolean;
-          };
-          if (intentData.sessionId) stripeSessionRef = intentData.sessionId;
-          if (intentData.checkoutUrl) {
-            window.open(intentData.checkoutUrl, "_blank", "noopener,noreferrer");
-          }
-          paymentSucceeded = Boolean(
-            intentData.paid ?? intentData.verified ?? isValidSandboxCard
-          );
-        } else {
-          paymentSucceeded = false;
-        }
-      } catch {
-        // في حال عدم توفر مسار الدفع في الخادم بعد، نعتمد فحص بطاقة الاختبار
-        paymentSucceeded = isValidSandboxCard;
-      }
-
-      // 4) تحديث حالة السجل في جدول Purchases
-      if (paymentSucceeded) {
-        saveUnlockedCourseId(currentCourse.id);
-        setIsPurchased(true);
-        await updatePurchaseStatusApi(createdPurchaseId, "Success", {
-          ...initialRecord,
-          status: "Success",
-          stripeSessionRef,
-        });
-        setPurchaseSuccessMessage(
-          "تم إتمام عملية الدفع بنجاح وتسجيلها كـ Success في جدول المشتريات."
-        );
-      } else {
-        await updatePurchaseStatusApi(createdPurchaseId, "Failed", {
-          ...initialRecord,
-          status: "Failed",
-          stripeSessionRef,
-        });
-        setCheckoutError(
-          "تعذر إتمام عملية الدفع التجريبية. تم تسجيل المحاولة كـ Failed."
-        );
-      }
+      window.location.assign(data.url);
     } catch {
+      await recordPurchaseInDatabase({
+        courseId: currentCourse.id,
+        userId: activeUserId,
+        status: "Failed",
+        purchaseDate,
+      });
       setCheckoutError(
-        "حدث خطأ أثناء التحقق من الشراء أو الدفع. يرجى المحاولة مرة أخرى."
+        "تعذر الاتصال بالخادم لإتمام عملية الدفع. تحقق من تشغيل الـ API وCORS."
       );
-    } finally {
       setIsProcessingPayment(false);
     }
   };
@@ -636,7 +673,7 @@ function CourseDetails() {
 
           <div className="course-details-stat">
             <span>Price</span>
-            <strong>{isFree ? "Free" : `${price} EGP`}</strong>
+            <strong>{isFree ? "Free" : `${numericPrice} USD`}</strong>
           </div>
 
           <div className="course-details-stat">
@@ -667,22 +704,27 @@ function CourseDetails() {
 
             {!isFree && (
               <div className="checkout-step">
-                <h3>2. Payment Method (Stripe Sandbox Test Card)</h3>
+                <h3>2. Payment Method (Stripe Checkout Sandbox)</h3>
                 <div className="checkout-card-box">
                   <div className="checkout-card-row">
                     <span>Amount:</span>
                     <strong>
-                      {price} EGP ({Number(price).toFixed(2)} EGP)
+                      {numericPrice} USD ({numericPrice.toFixed(2)} USD)
                     </strong>
                   </div>
+                  <p className="checkout-helper-text">
+                    سيتم تحويلك إلى صفحة Stripe Checkout الآمنة لإدخال بطاقة
+                    الاختبار وإتمام الدفع.
+                  </p>
                   <div className="checkout-card-fields">
                     <label>
-                      Card Number
+                      Test Card Reference
                       <input
                         type="text"
                         value={cardNumber}
                         onChange={(e) => setCardNumber(e.target.value)}
                         dir="ltr"
+                        readOnly
                       />
                     </label>
                     <label>
@@ -692,6 +734,7 @@ function CourseDetails() {
                         value={cardExpiry}
                         onChange={(e) => setCardExpiry(e.target.value)}
                         dir="ltr"
+                        readOnly
                       />
                     </label>
                     <label>
@@ -701,6 +744,7 @@ function CourseDetails() {
                         value={cardCvc}
                         onChange={(e) => setCardCvc(e.target.value)}
                         dir="ltr"
+                        readOnly
                       />
                     </label>
                   </div>
@@ -710,12 +754,6 @@ function CourseDetails() {
 
             <div className="checkout-step">
               <h3>3. Confirm Purchase</h3>
-
-              {isCheckingPurchase && (
-                <div className="checkout-alert checkout-alert-info" role="status">
-                  جاري التحقق من سجل المشتريات للمستخدم...
-                </div>
-              )}
 
               {authNotice && (
                 <div className="checkout-alert checkout-alert-warn" role="alert">
@@ -742,22 +780,33 @@ function CourseDetails() {
               )}
 
               <div className="checkout-actions">
-                <button
-                  type="button"
-                  className="buy-now-btn"
-                  onClick={handleBuyNow}
-                  disabled={
-                    isProcessingPayment || isCheckingPurchase || canDownload
-                  }
-                >
-                  {isProcessingPayment
-                    ? "Processing Sandbox Payment..."
-                    : canDownload
-                    ? "Purchased ✓"
-                    : isFree
-                    ? "Claim Free Course"
-                    : `Buy Now — ${price} EGP`}
-                </button>
+                {!isFree && (
+                  <button
+                    type="button"
+                    className="buy-now-btn"
+                    onClick={handleBuyNow}
+                    disabled={isProcessingPayment || isPurchased}
+                  >
+                    {isProcessingPayment
+                      ? "Redirecting to Stripe..."
+                      : isPurchased
+                      ? "Purchased ✓"
+                      : `Buy Now — ${numericPrice} USD`}
+                  </button>
+                )}
+
+                {isFree && !isPurchased && (
+                  <button
+                    type="button"
+                    className="buy-now-btn"
+                    onClick={handleBuyNow}
+                    disabled={isProcessingPayment}
+                  >
+                    {isProcessingPayment
+                      ? "Activating..."
+                      : "Claim Free Course"}
+                  </button>
+                )}
 
                 {canDownload ? (
                   <a
@@ -792,13 +841,14 @@ function CourseDetails() {
 
               <div className="order-summary-amount">
                 <span>Amount</span>
-                <strong>{isFree ? "Free" : `${price} EGP`}</strong>
+                <strong>{isFree ? "Free" : `${numericPrice} USD`}</strong>
               </div>
 
               <ul className="order-summary-features">
                 <li>Lifetime Access</li>
                 <li>Learn at Your Own Pace</li>
                 <li>User Session: {userId ?? "Guest"}</li>
+                <li>Enrolled Courses: {userCourseCount}</li>
               </ul>
             </div>
           </aside>
